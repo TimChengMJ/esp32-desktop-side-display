@@ -73,3 +73,55 @@ void sys_info(int which, char *buf, int len) {
     default: snprintf(buf, len, "--");
   }
 }
+
+// ── camstream 桩（模拟器只截图不拉流）──
+#include "camstream.h"
+static uint16_t s_fake_fb[CAM_OUT_W * CAM_OUT_H];
+
+void cam_set_url(const char *) {}
+const char *cam_get_url() { return "http://demo/stream.mjpg"; }
+void cam_start() {}
+void cam_stop() {}
+bool cam_is_running() { return true; }
+void cam_request_start() {}
+void cam_request_stop() {}
+void cam_poll() {}
+bool cam_get_frame(const uint16_t **fb) {
+  static uint32_t last = 0; uint32_t now = millis();
+  if (now - last < 100) return false;
+  last = now;
+  // 生成测试图案：横向色带 + 帧号区域
+  static uint32_t frame = 0; frame++;
+  for (int y = 0; y < CAM_OUT_H; y++) {
+    for (int x = 0; x < CAM_OUT_W; x++) {
+      int band = (x + (int)(frame * 6)) / 60 % 6;
+      uint16_t c;
+      switch (band) {
+        case 0: c = 0x2a7a; break;  // 蓝
+        case 1: c = 0x3a9a; break;  // 绿
+        case 2: c = 0xbf7a; break;  // 橙
+        case 3: c = 0x9a3a; break;  // 紫红
+        case 4: c = 0x5a3b; break;
+        default: c = 0x2a8a;
+      }
+      if (y > CAM_OUT_H * 2 / 5 && y < CAM_OUT_H * 3 / 5) c = 0x2104;  // 中间暗带
+      s_fake_fb[y * CAM_OUT_W + x] = c;
+    }
+  }
+  *fb = s_fake_fb;
+  return true;
+}
+uint32_t cam_frame_seq() { return millis() / 100; }
+void cam_set_display(bool) {}
+void cam_get_stats(CamStats *out) {
+  memset(out, 0, sizeof(*out));
+  out->frames_ok = 4127; out->frames_drop = 0;
+  out->fps_x100 = 1184; out->last_frame_ms = 51;
+  out->connected = true;
+  out->src_w = 480; out->src_h = 320;
+  out->frame_kb_x10 = 130; out->bitrate_kbps = 1273; out->uptime_s = 134;
+}
+int cam_get_stage() { return 5; }
+
+// display.cpp 在模拟器中不参与编译，这里补上全局
+volatile bool g_lvgl_throttle = false;
