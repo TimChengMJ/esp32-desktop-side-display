@@ -6,7 +6,8 @@ import math
 from PIL import Image, ImageDraw
 
 SZ = 40
-COL = (240, 222, 217)   # 图标颜色(偏白)
+COL = (60, 63, 70)   # 图标颜色：深灰，配浅色主题
+COL_ON = (255, 255, 255)  # 选中态：白色底上用白图标
 
 def new_canvas():
     im = Image.new("RGBA", (SZ, SZ), (0, 0, 0, 0))

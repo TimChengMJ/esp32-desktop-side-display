@@ -233,14 +233,17 @@ IDE 会自动把同目录的 `.h` / `.cpp` / `.c` 作为这个 sketch 的一部�
 
 #### 关于 Partition Scheme（重要）
 
-固件当前约 **1.58MB**。ESP32 核心 2.0.17 自带的分区方案里，`min_spiffs` 的 app 槽是 1.875MB，剩余空间只够再塞一点小功能。
+固件当前约 **1.74MB**（含 GB2312 全量中文字库）。ESP32 核心 2.0.17 自带的分区方案里，`min_spiffs` 的 app 槽是 1.875MB，装不下。
 
-本项目提供了一份 **8MB 双 OTA 分区表** [`firmware/partitions.csv`](../firmware/partitions.csv)，每个 app 槽 3.75MB：
+本项目提供了一份 **8MB 单 app 分区表** [`firmware/partitions.csv`](../firmware/partitions.csv)，app 槽 4MB：
 
 ```
-app0  0x20000   3.75MB   ← 当前运行的固件
-app1  0x3E0000  3.75MB   ← OTA 升级时写入备用槽
+app0  0x10000   3.94MB   ← 唯一的应用分区
 ```
+
+> ⚠️ **不要在这份分区表里声明 `otadata` 或第二个 `app ota_1`**。已实测：只要分区表含 `otadata`，核会在 PSRAM 初始化前执行 OTA 启动选择，本板会进入无限复位（`RST:0x3 RTC_SW_SYS_RST` 循环、串口无任何应用输出），即使全片擦除也无法绕过。
+>
+> 代价是没有 OTA 回退：`/api/ota` 能正常升级，但若传输中途断电或失败，固件损坏后只能重新接线烧录。
 
 **让自定义分区表生效的做法**：把 `partitions.csv` **直接放在 sketch 目录**（与 `.ino` 同级）。ESP32 核心的预编译钩子会自动优先使用它。
 
@@ -251,7 +254,7 @@ ESP32_SCREEN/
 └── ...
 ```
 
-> ⚠️ **菜单里的 Partition Scheme 仍然要选一个**（选 `min_spiffs` 即可）。核心包用该菜单项决定编译期的 `upload.maximum_size`，**即使自定义 csv 已生效，菜单里的上限也不会自动变成 3.75MB**。所以用 Arduino IDE 时，如果编译报 `text section exceeds available space in board`，改用下面的命令行方式编译，或者临时选 `Huge APP (3MB No OTA)` 系列——但那会牺牲 OTA。
+> ⚠️ **菜单里的 Partition Scheme 仍然要选一个**（选 `min_spiffs` 即可）。核心包用该菜单项决定编译期的 `upload.maximum_size`，**即使自定义 csv 已生效，菜单里的上限也不会自动变成 4MB**。所以用 Arduino IDE 时，如果编译报 `text section exceeds available space in board`，改用下面的命令行方式编译并显式传 `--build-property "upload.maximum_size=4135296"`。
 
 命令行能精确覆盖上限，见 [6.2 编译](#62-编译)。这也是**推荐用命令行编译**的原因之一。
 
@@ -316,7 +319,7 @@ dir work\ESP32_SCREEN
 ```powershell
 arduino-cli compile `
   --fqbn "esp32:esp32:esp32s3:PSRAM=opi,FlashMode=qio,FlashSize=8M,PartitionScheme=min_spiffs,CDCOnBoot=default" `
-  --build-property "upload.maximum_size=3932160" `
+  --build-property "upload.maximum_size=4135296" `
   work\ESP32_SCREEN
 ```
 
@@ -350,7 +353,7 @@ work\ESP32_SCREEN\build\ESP32_SCREEN.ino.bin
 ```powershell
 arduino-cli compile `
   --fqbn "esp32:esp32:esp32s3:PSRAM=opi,FlashMode=qio,FlashSize=8M,PartitionScheme=min_spiffs,CDCOnBoot=default" `
-  --build-property "upload.maximum_size=3932160" `
+  --build-property "upload.maximum_size=4135296" `
   --build-path "%TEMP%\espbuild" `
   --output-dir "out" `
   work\ESP32_SCREEN
@@ -482,7 +485,7 @@ python pc_agent.py
 | 屏幕显示「等待 PC 数据」 | PC 端没启动或 IP 填错 | 启动 `pc_agent.py`，在网页里填屏的 IP |
 | 上传报 `Failed to connect` | 处于运行模式 | 按住 BOOT 再按 RST 进入下载模式 |
 | 上传报 `Access denied` / 端口被占用 | 串口监视器还开着 | 关掉串口监视器再上传 |
-| 编译报 `Region ... overflowed` 或 `text section exceeds available space in board` | 用了菜单默认上限（1.87MB） | 加 `--build-property "upload.maximum_size=3932160"`，并确认 `partitions.csv` 在 sketch 目录 |
+| 编译报 `Region ... overflowed` 或 `text section exceeds available space in board` | 用了菜单默认上限（1.87MB） | 加 `--build-property "upload.maximum_size=4135296"`，并确认 `partitions.csv` 在 sketch 目录 |
 | 编译显示 84%、分母是 1966080 | 上限覆盖没生效 | 检查 `--build-property` 参数是否漏写 |
 | 烧录后日志乱码 | 波特率不对 | 串口监视器设为 115200 |
 
@@ -527,7 +530,7 @@ ESP32 核心 2.0.17 的 `platform.txt` 里有三个预编译钩子，按优先�
 所以只要把 `partitions.csv` 放在 sketch 根目录就会生效。但这个文件只改变**实际烧录的分区布局**，编译期的 `upload.maximum_size` 仍然来自菜单项，需要另外覆盖：
 
 ```powershell
---build-property "upload.maximum_size=3932160"
+--build-property "upload.maximum_size=4135296"
 ```
 
 > 3932160 = `0x3C0000`，即我们的 app 槽大小。

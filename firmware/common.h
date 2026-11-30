@@ -22,5 +22,6 @@
 #include "pcmon.h"
 #include "weather.h"
 #include "gui.h"
+#include "camstream.h"
 
 #endif

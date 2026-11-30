@@ -47,11 +47,16 @@ static void indev_read(lv_indev_drv_t *drv, lv_indev_data_t *data) {
 }
 
 int main(int argc, char **argv) {
+  // --shot 为离屏模式：完全不创建窗口，直接渲染到内存后存 BMP
+  const bool shot_mode = (argc > 1 && strcmp(argv[1], "--shot") == 0);
+
   SDL_SetMainReady();
   SDL_Init(SDL_INIT_VIDEO);
-  win = SDL_CreateWindow("ESP32 Screen Sim 480x480", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, SIM_W, SIM_H, 0);
-  ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
-  tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, SIM_W, SIM_H);
+  if (!shot_mode) {
+    win = SDL_CreateWindow("ESP32 Screen Sim 480x480", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, SIM_W, SIM_H, 0);
+    ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
+    tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, SIM_W, SIM_H);
+  }
   fb = (uint32_t *)malloc(SIM_W * SIM_H * 4);
 
   lv_init();

@@ -79,6 +79,17 @@ static void scr_lvgl_init() {
 }
 
 static void scr_pre_init() {
+  bus = new Arduino_SWSPI(
+    GFX_NOT_DEFINED /* DC */, TFT_SPI_CS, TFT_SPI_SCK, TFT_SPI_MOSI, GFX_NOT_DEFINED /* MISO */);
+
+  rgbpanel = new Arduino_ESP32RGBPanel(
+    TFT_RGB_DE, TFT_RGB_VSYNC, TFT_RGB_HSYNC, TFT_RGB_PCLK,
+    TFT_RGB_R0, TFT_RGB_R1, TFT_RGB_R2, TFT_RGB_R3, TFT_RGB_R4,
+    TFT_RGB_G0, TFT_RGB_G1, TFT_RGB_G2, TFT_RGB_G3, TFT_RGB_G4, TFT_RGB_G5,
+    TFT_RGB_B0, TFT_RGB_B1, TFT_RGB_B2, TFT_RGB_B3, TFT_RGB_B4,
+    1 /* hsync_polarity */, 10 /* hsync_front_porch */, 8 /* hsync_pulse_width */, 50 /* hsync_back_porch */,
+    1 /* vsync_polarity */, 10 /* vsync_front_porch */, 8 /* vsync_pulse_width */, 20 /* vsync_back_porch */);
+
   gfx = new Arduino_RGB_Display(
     480, 480, rgbpanel, 0, true,
     bus, GFX_NOT_DEFINED, st7701_type1A_init_operations, sizeof(st7701_type1A_init_operations));
@@ -130,6 +141,9 @@ static void indev_init() {
   indev_touchpad = lv_indev_drv_register(&indev_drv);
 }
 
+// 由 gui 设置：监控页时 LVGL 降频，把 CPU/PSRAM 总线让给视频解码
+volatile bool g_lvgl_throttle = false;
+
 void task_lvgl(void *pvParameters) {
   scr_lvgl_init();
   indev_init();
@@ -137,9 +151,10 @@ void task_lvgl(void *pvParameters) {
   load_ui();
   uint32_t task_delay_ms = 1;
   for (;;) {
-    // OTA 升级时也持续渲染（进度条要更新）；花屏是 DMA/总线硬件限制，LVGL 暂停也无济于事
     task_delay_ms = lv_task_handler();
     task_delay_ms = constrain(task_delay_ms, 2, 10);
+    // 监控页：视频在直接写帧缓冲，LVGL 少刷，避免抢总线。触摸仍能响应。
+    if (g_lvgl_throttle && task_delay_ms < 50) task_delay_ms = 50;
     vTaskDelay(pdMS_TO_TICKS(task_delay_ms));
   }
 }

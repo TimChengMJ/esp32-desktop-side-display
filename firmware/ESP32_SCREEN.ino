@@ -21,6 +21,10 @@ static void wifi_connect() {
     attempts++;
   }
   if (WiFi.status() == WL_CONNECTED) {
+    // 关 modem sleep：默认省电模式让往返延迟在 10~150ms 抖动，视频流必须关
+    WiFi.setSleep(false);
+    // 编译期配置了摄像头地址则自动开始拉流（在 loop 里，任务创建安全）
+    if (CAM_STREAM_URL[0]) cam_set_url(CAM_STREAM_URL);
     MY_INFO("WiFi: connected, IP=%s\n", WiFi.localIP().toString().c_str());
     gui_set_screen_ip(WiFi.localIP().toString().c_str());
     weather_begin();
@@ -55,6 +59,7 @@ void setup() {
 void loop() {
   // HTTP 请求处理放在主循环（core 1），不阻塞 LVGL(core 0)
   pcmon_loop();
+  cam_poll();   // 处理 /api/cam 的启停请求
   if (WiFi.status() != WL_CONNECTED) {
     static uint32_t last_retry = 0;
     if (millis() - last_retry > 5000) {
@@ -68,6 +73,7 @@ void loop() {
     if (ip != last_ip) {
       snprintf(last_ip, sizeof(last_ip), "%s", ip.c_str());
       gui_set_screen_ip(last_ip);
+      WiFi.setSleep(false);   // 重连后省电模式会恢复，这里再关一次
     }
     // 首次 wifi_connect 失败、这里重连成功时，启动天气任务（begin 内部防重复）
     static bool weather_started = false;

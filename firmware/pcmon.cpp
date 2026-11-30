@@ -192,8 +192,32 @@ static void handle_sys() {
   server.send(200, "application/json", buf);
 }
 
-static void handle_not_found() {
-  server.send(404, "application/json", "{\"err\":\"not found\"}");
+// GET /api/cam —— 拉流统计；带 ?url=xxx 可动态设置推流地址
+static void handle_cam() {
+  if (server.hasArg("url")) {
+    cam_set_url(server.arg("url").c_str());
+  }
+  if (server.hasArg("start")) cam_request_start();
+  if (server.hasArg("stop")) cam_request_stop();
+
+  CamStats s;
+  cam_get_stats(&s);
+  char buf[420];
+  snprintf(buf, sizeof(buf),
+    "{\"ok\":1,\"running\":%d,\"connected\":%d,\"fps\":%u.%02u,"
+    "\"ok_frames\":%u,\"drop\":%u,\"last_ms\":%d,\"stage\":%d,"
+    "\"src\":\"%ux%u\",\"kb\":%u.%u,\"kbps\":%u,\"subsample\":%u,\"uptime_s\":%u,"
+    "\"url\":\"%s\",\"err\":\"%s\"}",
+    cam_is_running() ? 1 : 0, s.connected ? 1 : 0,
+    s.fps_x100 / 100, s.fps_x100 % 100,
+    s.frames_ok, s.frames_drop, s.last_frame_ms, cam_get_stage(),
+    s.src_w, s.src_h, s.frame_kb_x10 / 10, s.frame_kb_x10 % 10,
+    s.bitrate_kbps, s.subsample, s.uptime_s,
+    cam_get_url()[0] ? cam_get_url() : "(unset)", s.err);
+  server.send(200, "application/json", buf);
+}
+
+static void handle_not_found() {  server.send(404, "application/json", "{\"err\":\"not found\"}");
 }
 
 // ── OTA 上传 ──
@@ -255,6 +279,7 @@ void pcmon_begin() {
   server.on("/api/pc", HTTP_POST, handle_pc_post);
   server.on("/api/ping", HTTP_GET, handle_ping);
   server.on("/api/sys", HTTP_GET, handle_sys);
+  server.on("/api/cam", HTTP_GET, handle_cam);
   server.on("/api/ota", HTTP_POST, handle_ota_done, handle_ota_upload);
   server.onNotFound(handle_not_found);
   server.begin();

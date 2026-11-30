@@ -1,8 +1,10 @@
-# ESP32-S3 8MB flash, dual OTA (each app 3.75MB) for ESP32_SCREEN
+# ESP32-S3 8MB flash, single app (4MB) for ESP32_SCREEN
+# Do NOT add an otadata partition or a second ota_N app here. With otadata
+# present the core runs OTA boot selection before PSRAM is initialised; on
+# this board that produced an endless RTC_SW_SYS_RST loop with no serial
+# output. Single-app layout boots reliably.
+# NOTE: gen_esp32part.py reads this file as ASCII - keep comments English only.
 # Name,   Type, SubType, Offset,   Size,     Flags
 nvs,      data, nvs,     0x9000,   0x5000,
-otadata,  data, ota,     0xe000,   0x2000,
-phy_init, data, phy,     0x10000,  0x1000,
-app0,     app,  ota_0,   0x20000,  0x3C0000,
-app1,     app,  ota_1,   0x3E0000, 0x3C0000,
-coredump, data, coredump,0x7A0000, 0x10000,
+phy_init, data, phy,     0xe000,   0x1000,
+app0,     app,  ota_0,   0x10000,  0x3F0000,

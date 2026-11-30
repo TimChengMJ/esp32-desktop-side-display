@@ -59,7 +59,7 @@
 │   ├── Font*.c, icons.c      # 字库与图标（由脚本生成，见「字体与图标」）
 │   ├── simhei_wx.ttf         # 字库源文件（已裁剪）
 │   ├── gen_icons.py          # 生成 icons.c
-│   ├── partitions.csv        # 8MB 双 OTA 分区表
+│   ├── partitions.csv        # 8MB 单 app 分区表（4MB app，无 OTA 回退）
 │   ├── requirements.txt      # PC 端 Python 依赖
 │   └── —— PC 端 ——
 │   ├── pc_agent.py           # Flask 网页配置 + 采集 + 推送 + OTA 转发
@@ -110,7 +110,7 @@
 ```bash
 arduino-cli compile \
   --fqbn "esp32:esp32:esp32s3:PSRAM=opi,FlashMode=qio,FlashSize=8M,PartitionScheme=min_spiffs,CDCOnBoot=default" \
-  --build-property "upload.maximum_size=3932160" \
+  --build-property "upload.maximum_size=4135296" \
   firmware
 ```
 
@@ -191,20 +191,48 @@ PC → 屏 `POST /api/pc`（JSON）：
 
 ## 字体与图标
 
-- `FontGB2`（中文 + ASCII）：由 `simhei_wx.ttf` 经 `lv_font_conv` 生成，覆盖常用汉字与 `°`
-- `FontNum_16/30/40/64`、`FontClock_64`：数字与符号
-- `FontWeather_24/32`：天气描述与温度
-- 全部为 1bpp，放在 Flash 中，不占 RAM
+全部字体由 HarmonyOS Sans SC 经 `lv_font_conv` 生成，均为抗锯齿（中文 2bpp、数字 4bpp），存放在 Flash 不占 RAM：
 
-新增中文字符时需重新生成字库：
+| 字体 | 字号 | 位深 | 覆盖 |
+|---|---|---|---|
+| `FontGB2` | 16 | 2bpp | **GB2312 全量 6763 汉字** + ASCII |
+| `FontNum_16/30/40` | 16/30/40 | 4bpp | 数字与单位（纯 ASCII） |
+| `FontClock_64` | 64 | 4bpp | 仅 `0-9` 和 `:` |
+| `FontWeather_24/32` | 24/32 | 4bpp | 天气符号与温度（纯 ASCII） |
+
+⚠️ **`FontNum_*`、`FontWeather_*`、`FontClock_*` 都是纯 ASCII 字体，不能显示中文**。任何含汉字的 label 必须用 `FontGB2`，否则显示方框。
+
+### 重新生成字库
+
+中文字符集由 `.gen_gb.py` 提取 GB2312 一二级字库到 `.gb_chars.txt`：
 
 ```bash
-npx lv_font_conv --size 16 --bpp 1 --format lvgl --no-compress \
-  --font firmware/simhei_wx.ttf --range 0x20-0x7F --symbols "新汉字" \
-  -o firmware/FontCN.c --lv-include lvgl.h --lv-font-name FontGB2
+python .gen_gb.py
+npx lv_font_conv --size 16 --bpp 2 --format lvgl --no-compress \
+  --font "C:/Windows/Fonts/HarmonyOS_Sans_SC_Regular.ttf" \
+  --range 0x20-0x7E --symbols "$(cat .gb_chars.txt)°·—…“”‘’" \
+  -o FontGB2.c --lv-include lvgl.h --lv-font-name FontGB2
 ```
 
-图标（40×40 真彩色 + Alpha）由 `gen_icons.py` 生成。
+数字与时钟字体：
+
+```bash
+# 数字（以 40px 粗体为例）
+npx lv_font_conv --size 40 --bpp 4 --format lvgl --no-compress \
+  --font "C:/Windows/Fonts/HarmonyOS_Sans_SC_Bold.ttf" \
+  --range 0x20-0x7E --range 0xB0 \
+  -o FontNum_40.c --lv-include lvgl.h --lv-font-name FontNum_40
+
+# 时钟（只含数字和冒号，体积小）
+npx lv_font_conv --size 64 --bpp 4 --format lvgl --no-compress \
+  --font "C:/Windows/Fonts/HarmonyOS_Sans_SC_Bold.ttf" \
+  --symbols "0123456789:" \
+  -o FontClock_64.c --lv-include lvgl.h --lv-font-name FontClock_64
+```
+
+> 时钟标签的占位文本必须是 `00:00` 而非 `--:--`——`-` 不在 `FontClock_64` 字库中，会渲染成方框。
+
+图标（40×40，深灰 `#3C3F46`，由 `gen_icons.py` 生成）。
 
 ---
 

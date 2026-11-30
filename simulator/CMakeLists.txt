@@ -20,11 +20,10 @@ add_executable(esp32_screen_sim
     main.cpp
     sim_stub.cpp
     "E:/07_Workspaces/AI/AI_Project/ESP32_SCREEN/ESP32_SCREEN/gui.cpp"
-    "E:/07_Workspaces/AI/AI_Project/ESP32_SCREEN/ESP32_SCREEN/FontCN.c"
+    "E:/07_Workspaces/AI/AI_Project/ESP32_SCREEN/ESP32_SCREEN/FontGB2.c"
     "E:/07_Workspaces/AI/AI_Project/ESP32_SCREEN/ESP32_SCREEN/FontNum_40.c"
     "E:/07_Workspaces/AI/AI_Project/ESP32_SCREEN/ESP32_SCREEN/FontNum_30.c"
     "E:/07_Workspaces/AI/AI_Project/ESP32_SCREEN/ESP32_SCREEN/FontNum_16.c"
-    "E:/07_Workspaces/AI/AI_Project/ESP32_SCREEN/ESP32_SCREEN/FontNum_64.c"
     "E:/07_Workspaces/AI/AI_Project/ESP32_SCREEN/ESP32_SCREEN/FontClock_64.c"
     "E:/07_Workspaces/AI/AI_Project/ESP32_SCREEN/ESP32_SCREEN/icons.c"
     "E:/07_Workspaces/AI/AI_Project/ESP32_SCREEN/ESP32_SCREEN/FontWeather_24.c"

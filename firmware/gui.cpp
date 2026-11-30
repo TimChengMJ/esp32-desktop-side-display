@@ -5,30 +5,33 @@ LV_FONT_DECLARE(FontGB2)        // 中文 + ASCII
 LV_FONT_DECLARE(FontNum_40)     // 数值
 LV_FONT_DECLARE(FontNum_30)     // 数值+字母(网速用)
 LV_FONT_DECLARE(FontNum_16)     // 副值数字(16px 统一数字风格)
-LV_FONT_DECLARE(FontNum_64)     // 大时钟数字
 LV_FONT_DECLARE(FontWeather_24) // 天气描述 + °C (24px)
 LV_FONT_DECLARE(FontWeather_32) // 天气温度 10°C (32px)
-LV_FONT_DECLARE(FontClock_64)   // 时钟
+LV_FONT_DECLARE(FontClock_64)   // 时钟（仅数字+冒号）
 
-// ── 方案① 莫兰迪七彩（低饱和，同明度不同色相）──
-#define COL_BG      0x14151a
-#define COL_CARD    0x1c1d24
-#define COL_CORAL   0xe8948a   // 时间
-#define COL_APRICOT 0xe8c07a   // 天气
-#define COL_CYAN    0x7fd8c8   // CPU
-#define COL_MINT    0x8fd8a0   // 内存
-#define COL_SKY     0x8fc0e8   // 磁盘
-#define COL_LAVEN   0xb8a0e8   // GPU
-#define COL_TEXT    0xf2ded9
-#define COL_SUBTXT  0xa8a8b0
-#define COL_DIM     0x6a6a74
+// ── 浅色方案（对齐 sim.png：白底、浅灰卡片、深色文字、琥珀强调）──
+#define COL_BG      0xffffff
+#define COL_CARD    0xe7e7e7
+#define COL_CARD2   0xf1f1f1
+#define COL_LINE    0xdcdcdc
+#define COL_CORAL   0xa84430   // 时间
+#define COL_APRICOT 0x8a560c   // 天气
+#define COL_CLOCK   0x9a4205   // 时钟数字（橙色，对比度 5.37:1）
+#define COL_CYAN    0x1a6699   // CPU
+#define COL_MINT    0x25703b   // 内存
+#define COL_SKY     0x46689f   // 磁盘
+#define COL_LAVEN   0x6a4f9c   // GPU
+#define COL_TEXT    0x1b1b1b
+#define COL_SUBTXT  0x55555a
+#define COL_DIM     0x5e5e64
 
 #define SC 480
 #define HOT_PREVIEW 5   // 主页热搜预览条数
 
 // 双页：两个独立 screen，用 lv_scr_load 切换（LVGL 最稳的多页方式）
 static uint8_t g_page = 0;
-static lv_obj_t *g_home_scr, *g_news_scr, *g_work_scr, *g_detail_scr, *g_about_scr;
+static lv_obj_t *g_home_scr, *g_news_scr, *g_work_scr, *g_detail_scr, *g_about_scr, *g_cam_scr;
+static lv_obj_t *g_cam_hint = NULL;
 
 // 主页控件
 static lv_obj_t *lb_clock, *lb_date, *lb_weather, *lb_temp, *lb_unit;
@@ -80,31 +83,48 @@ static lv_obj_t *card(lv_obj_t *parent, lv_coord_t x, lv_coord_t y, lv_coord_t w
   lv_obj_set_size(c, w, h);
   lv_obj_set_style_bg_color(c, lv_color_hex(COL_CARD), 0);
   lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
-  lv_obj_set_style_radius(c, 10, 0);
-  lv_obj_set_style_border_width(c, 1, 0);
-  lv_obj_set_style_border_color(c, lv_color_hex(border), 0);
+  lv_obj_set_style_radius(c, 14, 0);
+  // 浅色方案：不用彩色描边，靠底色区分层次
   lv_obj_clear_flag(c, LV_OBJ_FLAG_SCROLLABLE);
   return c;
 }
 
-// 建指标格：卡片内 flex 垂直均分，标题/主值/副值撑满，返回卡片供绑定点击
+// 建指标格：标题彩色小字、数值深色大字、副值灰色小字（对齐 sim.png 层次）
 static lv_obj_t *build_metric(lv_obj_t *parent, lv_coord_t x, const char *title, uint32_t color, Metric *m, const lv_font_t *val_font) {
   lv_obj_t *c = card(parent, x, 148, 110, 132, color);
   lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
   lv_obj_set_flex_align(c, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-  lv_obj_set_style_pad_ver(c, 8, 0);
-  m->title = mk_label(c, &FontGB2, color, title);
-  m->val = mk_label(c, val_font, color, "--");
-  m->sub = mk_label(c, &FontNum_16, COL_DIM, "--");   // 副值也用数字字体，统一风格
+  lv_obj_set_style_pad_ver(c, 6, 0);
+  // 顶部色条标识
+  lv_obj_t *bar = lv_obj_create(c);
+  lv_obj_remove_style_all(bar);
+  lv_obj_set_size(bar, 22, 3);
+  lv_obj_set_style_radius(bar, 2, 0);
+  lv_obj_set_style_bg_color(bar, lv_color_hex(color), 0);
+  lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+  m->title = mk_label(c, &FontGB2, COL_SUBTXT, title);
+  m->val = mk_label(c, val_font, COL_TEXT, "--");
+  // 数值/副值限宽 96 并居中，防止长字符串撑破 110 宽卡片
+  lv_obj_set_width(m->val, 96);
+  lv_obj_set_style_text_align(m->val, LV_TEXT_ALIGN_CENTER, 0);
+  lv_label_set_long_mode(m->val, LV_LABEL_LONG_CLIP);
+  // 副值含中文（"写 45M"/"上 33K"），必须用 FontGB2；FontNum_16 只有 ASCII
+  m->sub = mk_label(c, &FontGB2, COL_DIM, "--");
+  lv_obj_set_width(m->sub, 96);
+  lv_obj_set_style_text_align(m->sub, LV_TEXT_ALIGN_CENTER, 0);
+  lv_label_set_long_mode(m->sub, LV_LABEL_LONG_CLIP);
   return c;
 }
 
-// ── 翻页：点按切换屏幕（0主页 1新闻 2详情 3工时 4关于）──
+// ── 翻页：点按切换屏幕（0主页 1新闻 2详情 3工时 4关于 5监控）──
 static void show_page(uint8_t p) {
   g_page = p;
   lv_obj_t *s = (p == 0) ? g_home_scr : (p == 1) ? g_news_scr : (p == 2) ? g_detail_scr
-              : (p == 3) ? g_work_scr : g_about_scr;
+              : (p == 3) ? g_work_scr : (p == 4) ? g_about_scr : g_cam_scr;
   lv_scr_load(s);
+  cam_set_display(p == 5);   // 只在监控页直接写屏
+  g_lvgl_throttle = (p == 5);  // 监控页 LVGL 降频
+  if (p == 5) cam_request_start();
 }
 static void on_tap_news(lv_event_t *e) { if (lv_event_get_code(e) == LV_EVENT_CLICKED) show_page(1); }
 static void on_tap_home(lv_event_t *e) { if (lv_event_get_code(e) == LV_EVENT_CLICKED) show_page(0); }
@@ -172,11 +192,11 @@ static void menu_open(lv_obj_t *scr) {
   lv_obj_remove_style_all(g_menu_panel);
   lv_obj_set_size(g_menu_panel, SC - 16, panel_h);
   lv_obj_set_pos(g_menu_panel, 8, -panel_h);   // 从顶部外开始
-  lv_obj_set_style_bg_color(g_menu_panel, lv_color_hex(0x20222c), 0);
+  lv_obj_set_style_bg_color(g_menu_panel, lv_color_hex(0xf7f7f8), 0);
   lv_obj_set_style_bg_opa(g_menu_panel, LV_OPA_COVER, 0);
   lv_obj_set_style_radius(g_menu_panel, 18, 0);
   lv_obj_set_style_border_width(g_menu_panel, 1, 0);
-  lv_obj_set_style_border_color(g_menu_panel, lv_color_hex(0x3a3f4c), 0);
+  lv_obj_set_style_border_color(g_menu_panel, lv_color_hex(COL_LINE), 0);
   lv_obj_set_style_pad_all(g_menu_panel, 6, 0);
   lv_obj_clear_flag(g_menu_panel, LV_OBJ_FLAG_SCROLLABLE);
 
@@ -192,30 +212,31 @@ static void menu_open(lv_obj_t *scr) {
   lv_obj_set_scroll_dir(row, LV_DIR_HOR);
 
   extern const lv_img_dsc_t icon_home, icon_clock, icon_news, icon_chart, icon_refresh, icon_info;
-  struct { const lv_img_dsc_t *ic; const char *nm; int act; } items[6] = {
+  struct { const lv_img_dsc_t *ic; const char *nm; int act; } items[7] = {
     {&icon_home, "主页", 0}, {&icon_clock, "工时", 3}, {&icon_news, "热搜", 1},
-    {&icon_chart, "详情", 2}, {&icon_refresh, "刷新", 10}, {&icon_info, "关于", 11},
+    {&icon_chart, "详情", 2}, {&icon_info, "监控", 5}, {&icon_refresh, "刷新", 10},
+    {&icon_info, "关于", 11},
   };
-  for (int i = 0; i < 6; i++) {
+  for (int i = 0; i < 7; i++) {
     lv_obj_t *b = lv_obj_create(row);
     lv_obj_remove_style_all(b);
     lv_obj_set_size(b, 62, panel_h - 16);
     bool cur = (items[i].act < 10 && items[i].act == (int)g_page);   // 当前页高亮
-    lv_obj_set_style_bg_color(b, lv_color_hex(cur ? 0x8fd8a0 : 0x343848), 0);
+    lv_obj_set_style_bg_color(b, lv_color_hex(cur ? COL_MINT : COL_CARD), 0);
     lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(b, 14, 0);
     lv_obj_set_style_border_width(b, 1, 0);
-    lv_obj_set_style_border_color(b, lv_color_hex(cur ? 0x8fd8a0 : 0x464a5a), 0);
+    lv_obj_set_style_border_color(b, lv_color_hex(cur ? COL_MINT : COL_LINE), 0);
     lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(b, menu_item_cb, LV_EVENT_ALL, (void *)(intptr_t)items[i].act);
     lv_obj_t *img = lv_img_create(b);
     lv_img_set_src(img, items[i].ic);
-    if (cur) {   // 当前页：图标染深色配亮底
-      lv_obj_set_style_img_recolor(img, lv_color_hex(0x10241a), 0);
+    if (cur) {   // 当前页：图标染白配深绿底
+      lv_obj_set_style_img_recolor(img, lv_color_hex(0xffffff), 0);
       lv_obj_set_style_img_recolor_opa(img, LV_OPA_COVER, 0);
     }
     lv_obj_align(img, LV_ALIGN_TOP_MID, 0, 8);
-    uint32_t nm_col = cur ? 0x10241a : COL_SUBTXT;
+    uint32_t nm_col = cur ? 0xffffff : COL_SUBTXT;
     lv_obj_t *nm = mk_label(b, &FontGB2, nm_col, items[i].nm);
     lv_obj_align(nm, LV_ALIGN_BOTTOM_MID, 0, -8);
   }
@@ -254,24 +275,29 @@ static void build_page_home() {
   lv_obj_set_style_bg_opa(g_home, LV_OPA_COVER, 0);
   lv_obj_clear_flag(g_home, LV_OBJ_FLAG_SCROLLABLE);
 
-  // 左上：时间+天气合并大卡 288×132（上：大时钟；下：左日期 右天气）
+  // 左上：时间+天气合并大卡 288×132
+  // 纵向三段均匀：标题贴顶(y8) / 时钟垂直居中 / 底行贴底(-8)
+  // 时钟用 FontClock_64（仅数字+冒号），占位符必须是 00:00 —— '-' 不在该字库里
   lv_obj_t *c1 = card(g_home, 8, 8, 288, 132, COL_CORAL);
   lv_obj_t *t1 = mk_label(c1, &FontGB2, COL_CORAL, "时间  天气");
   lv_obj_align(t1, LV_ALIGN_TOP_LEFT, 16, 8);
-  // 大时钟居中（64px，稍下移）
-  lb_clock = mk_label(c1, &FontNum_64, COL_TEXT, "--:--");
-  lv_obj_align(lb_clock, LV_ALIGN_TOP_MID, 0, 44);
-  // 日期 左下
+  // 时钟：64px 橙色，垂直居中后上移 8px 抵消标题占位
+  lb_clock = mk_label(c1, &FontClock_64, COL_CLOCK, "00:00");
+  lv_obj_set_width(lb_clock, 256);
+  lv_obj_set_style_text_align(lb_clock, LV_TEXT_ALIGN_CENTER, 0);
+  lv_obj_align(lb_clock, LV_ALIGN_CENTER, 0, -6);
+  // 底行：日期靠左，天气靠右
   lb_date = mk_label(c1, &FontGB2, COL_CORAL, "--");
-  lv_obj_align(lb_date, LV_ALIGN_BOTTOM_LEFT, 16, -12);
-  // 天气 右下：晴 10°C
-  lb_weather = mk_label(c1, &FontWeather_24, COL_APRICOT, "--");
-  lv_obj_align(lb_weather, LV_ALIGN_BOTTOM_RIGHT, -70, -10);
-  lb_temp = mk_label(c1, &FontWeather_24, COL_APRICOT, "--");
-  lv_obj_align_to(lb_temp, lb_weather, LV_ALIGN_OUT_RIGHT_MID, 6, 0);
-  lb_unit = mk_label(c1, &FontWeather_24, COL_APRICOT, "°C");
-  lv_obj_set_style_text_letter_space(lb_unit, -8, 0);
-  lv_obj_align_to(lb_unit, lb_temp, LV_ALIGN_OUT_RIGHT_TOP, 0, 0);
+  lv_obj_align(lb_date, LV_ALIGN_BOTTOM_LEFT, 16, -8);
+  // 天气组：从右往左排 [天气词组] [温度] [°C]
+  // 三者必须同一字体同一基线：混用不同字号会让 x/y 各自错位（曾试过温度用 24px，散乱）
+  // 中文描述要 FontGB2；三者都只用 FontGB2 即可，温度是数字它也有
+  lb_unit = mk_label(c1, &FontGB2, COL_APRICOT, "°C");
+  lv_obj_align(lb_unit, LV_ALIGN_BOTTOM_RIGHT, -14, -8);
+  lb_temp = mk_label(c1, &FontGB2, COL_APRICOT, "--");
+  lv_obj_align_to(lb_temp, lb_unit, LV_ALIGN_OUT_LEFT_BOTTOM, -2, 0);
+  lb_weather = mk_label(c1, &FontGB2, COL_APRICOT, "--");
+  lv_obj_align_to(lb_weather, lb_temp, LV_ALIGN_OUT_LEFT_BOTTOM, -6, 0);
 
   // 右上：今日工时卡 168×132
   lv_obj_t *cw = card(g_home, 304, 8, 168, 132, COL_MINT);
@@ -279,16 +305,17 @@ static void build_page_home() {
   lv_obj_add_event_cb(cw, on_tap_work, LV_EVENT_ALL, NULL);
   lv_obj_t *wt = mk_label(cw, &FontGB2, COL_MINT, "今日工时");
   lv_obj_align(wt, LV_ALIGN_TOP_MID, 0, 10);
-  lb_work = mk_label(cw, &FontNum_40, COL_MINT, "--");
+  lb_work = mk_label(cw, &FontNum_40, COL_TEXT, "--");
   lv_obj_align(lb_work, LV_ALIGN_CENTER, 0, -4);
   lb_work_sub = mk_label(cw, &FontGB2, COL_DIM, "--");
   lv_obj_align(lb_work_sub, LV_ALIGN_BOTTOM_MID, 0, -14);
 
   // 四格：CPU / 内存 / 磁盘 / 网速（点击任意格进详情页）
+  // 统一 30px：40px 下 "120M" 之类会撑满 110 宽卡片，四格字号必须一致
   lv_obj_t *mc[4];
-  mc[0] = build_metric(g_home, 8, "CPU", COL_CYAN, &m_cpu, &FontNum_40);
-  mc[1] = build_metric(g_home, 126, "内存", COL_MINT, &m_mem, &FontNum_40);
-  mc[2] = build_metric(g_home, 244, "磁盘", COL_SKY, &m_disk, &FontNum_40);
+  mc[0] = build_metric(g_home, 8, "CPU", COL_CYAN, &m_cpu, &FontNum_30);
+  mc[1] = build_metric(g_home, 126, "内存", COL_MINT, &m_mem, &FontNum_30);
+  mc[2] = build_metric(g_home, 244, "磁盘", COL_SKY, &m_disk, &FontNum_30);
   mc[3] = build_metric(g_home, 362, "网速", COL_LAVEN, &m_net, &FontNum_30);
   for (int i = 0; i < 4; i++) {
     lv_obj_add_flag(mc[i], LV_OBJ_FLAG_CLICKABLE);
@@ -494,7 +521,7 @@ static void build_page_about() {
   lv_obj_t *g = g_about_scr;
   lv_obj_set_size(g, SC, SC);
   lv_obj_set_style_pad_all(g, 0, 0);
-  lv_obj_set_style_bg_color(g, lv_color_hex(0x14151a), 0);
+  lv_obj_set_style_bg_color(g, lv_color_hex(COL_BG), 0);
   lv_obj_set_style_bg_opa(g, LV_OPA_COVER, 0);
   lv_obj_clear_flag(g, LV_OBJ_FLAG_SCROLLABLE);
 
@@ -504,9 +531,8 @@ static void build_page_about() {
   lv_obj_align(sub, LV_ALIGN_TOP_MID, 0, 50);
 
   // 信息卡
-  lv_obj_t *tbl = card(g, 16, 82, SC - 32, 252, 0x2e3140);
-  lv_obj_set_style_bg_color(tbl, lv_color_hex(0x1a1c24), 0);
-  lv_obj_set_style_border_opa(tbl, LV_OPA_50, 0);
+  lv_obj_t *tbl = card(g, 16, 82, SC - 32, 252, COL_LINE);
+  lv_obj_set_style_bg_color(tbl, lv_color_hex(0xf7f7f8), 0);
   for (int i = 0; i < 6; i++) {
     int y = 12 + i * 40;
     lv_obj_t *k = mk_label(tbl, &FontGB2, COL_SUBTXT, ABOUT_KEYS[i]);
@@ -518,21 +544,175 @@ static void build_page_about() {
       lv_obj_remove_style_all(ln);
       lv_obj_set_size(ln, SC - 32 - 28, 1);
       lv_obj_set_pos(ln, 14, y + 32);
-      lv_obj_set_style_bg_color(ln, lv_color_hex(0xffffff), 0);
-      lv_obj_set_style_bg_opa(ln, LV_OPA_10, 0);
+      lv_obj_set_style_bg_color(ln, lv_color_hex(COL_LINE), 0);
+      lv_obj_set_style_bg_opa(ln, LV_OPA_COVER, 0);
     }
   }
 
   // 返回按钮
-  lv_obj_t *btn = card(g, 16, 352, SC - 32, 52, COL_APRICOT);
-  lv_obj_set_style_bg_color(btn, lv_color_hex(0x2a2418), 0);
-  lv_obj_set_style_border_color(btn, lv_color_hex(COL_APRICOT), 0);
+  lv_obj_t *btn = card(g, 16, 352, SC - 32, 52, COL_MINT);
+  lv_obj_set_style_bg_color(btn, lv_color_hex(COL_MINT), 0);
   lv_obj_add_flag(btn, LV_OBJ_FLAG_CLICKABLE);
   lv_obj_add_event_cb(btn, on_tap_home, LV_EVENT_ALL, NULL);
-  lv_obj_t *bl = mk_label(btn, &FontGB2, COL_APRICOT, "点此返回  >");
+  lv_obj_t *bl = mk_label(btn, &FontGB2, 0xffffff, "点此返回  >");
   lv_obj_center(bl);
 
   update_about();
+}
+
+// ── 监控页（K2 毛玻璃风）：画面圆角内收 + 顶部状态行 + 底部半透明胶囊 ──
+// 画面 480x320 在 y=56..376，底部胶囊 y=398..462（不压画面）
+#define CAM_VY 64
+#define CAM_VH 320
+static lv_obj_t *g_cam_stat[5] = {nullptr};   // 5 项：fps/解码/每帧/码率/运行
+static lv_obj_t *g_cam_live = NULL;           // LIVE 徽标（连接状态变色）
+
+static void cam_back_cb(lv_event_t *e) {
+  if (lv_event_get_code(e) != LV_EVENT_CLICKED) return;
+  cam_request_stop();
+  show_page(0);
+}
+
+// 刷新监控数据（只在变化时写，避免闪烁）
+static void cam_update_stats() {
+  if (!g_cam_stat[0]) return;
+  CamStats s;
+  cam_get_stats(&s);
+  char v[5][20];
+  if (s.frames_ok == 0) {
+    for (int i = 0; i < 5; i++) snprintf(v[i], sizeof(v[i]), "--");
+  } else {
+    snprintf(v[0], 20, "%u.%02u", s.fps_x100 / 100, s.fps_x100 % 100);
+    snprintf(v[1], 20, "%d", (int)s.last_frame_ms);
+    snprintf(v[2], 20, "%u.%u", s.frame_kb_x10 / 10, s.frame_kb_x10 % 10);
+    snprintf(v[3], 20, "%u", s.bitrate_kbps);
+    snprintf(v[4], 20, "%u:%02u", s.uptime_s / 60, s.uptime_s % 60);
+  }
+  for (int i = 0; i < 5; i++) {
+    if (g_cam_stat[i] && strcmp(lv_label_get_text(g_cam_stat[i]), v[i]) != 0)
+      lv_label_set_text(g_cam_stat[i], v[i]);
+  }
+}
+
+// 建一个"毛玻璃"胶囊：半透明深底 + 大圆角 + 内高光边（LVGL8.4 无真模糊，只能近似）
+static lv_obj_t *cam_glass(lv_obj_t *parent) {
+  lv_obj_t *g = lv_obj_create(parent);
+  lv_obj_remove_style_all(g);
+  lv_obj_set_style_bg_color(g, lv_color_hex(0x1a1b1f), 0);
+  lv_obj_set_style_bg_opa(g, LV_OPA_90, 0);
+  lv_obj_set_style_radius(g, 20, 0);
+  lv_obj_set_style_border_width(g, 1, 0);
+  lv_obj_set_style_border_color(g, lv_color_hex(0xffffff), 0);
+  lv_obj_set_style_border_opa(g, LV_OPA_10, 0);
+  lv_obj_set_style_shadow_width(g, 18, 0);
+  lv_obj_set_style_shadow_color(g, lv_color_hex(0x000000), 0);
+  lv_obj_set_style_shadow_opa(g, LV_OPA_40, 0);
+  lv_obj_set_style_shadow_ofs_y(g, 6, 0);
+  lv_obj_clear_flag(g, LV_OBJ_FLAG_SCROLLABLE);
+  return g;
+}
+
+// 建一个数据单元（值在上、标签在下），返回"值"的 label 供刷新
+static lv_obj_t *cam_cell(lv_obj_t *parent, const char *key, uint32_t col,
+                          const lv_font_t *vf, lv_coord_t w) {
+  lv_obj_t *cell = lv_obj_create(parent);
+  lv_obj_remove_style_all(cell);
+  lv_obj_set_size(cell, w, 62);
+  lv_obj_clear_flag(cell, LV_OBJ_FLAG_SCROLLABLE);
+  lv_obj_set_style_pad_all(cell, 0, 0);
+  // 数值居中偏上（y=6），标签贴底（y=-8），中间天然留出 8px 空隙
+  lv_obj_t *v = mk_label(cell, vf, col, "--");
+  lv_obj_align(v, LV_ALIGN_TOP_MID, 0, 6);
+  lv_obj_t *k = mk_label(cell, &FontGB2, COL_SUBTXT, key);
+  lv_obj_align(k, LV_ALIGN_BOTTOM_MID, 0, -8);
+  return v;
+}
+
+// 竖分割线
+static void cam_sep(lv_obj_t *parent) {
+  lv_obj_t *s = lv_obj_create(parent);
+  lv_obj_remove_style_all(s);
+  lv_obj_set_size(s, 1, 26);
+  lv_obj_set_style_bg_color(s, lv_color_hex(0xffffff), 0);
+  lv_obj_set_style_bg_opa(s, LV_OPA_10, 0);
+  lv_obj_clear_flag(s, LV_OBJ_FLAG_SCROLLABLE);
+}
+
+static void build_page_cam() {
+  g_cam_scr = lv_obj_create(NULL);
+  lv_obj_set_style_bg_color(g_cam_scr, lv_color_hex(0x0b0d10), 0);
+  lv_obj_set_style_bg_opa(g_cam_scr, LV_OPA_COVER, 0);
+  lv_obj_clear_flag(g_cam_scr, LV_OBJ_FLAG_SCROLLABLE);
+
+  // 画面直接写屏幕帧缓冲，这里放透明点击层用于退出
+  lv_obj_t *touch = lv_obj_create(g_cam_scr);
+  lv_obj_remove_style_all(touch);
+  lv_obj_set_size(touch, CAM_OUT_W, CAM_OUT_H);
+  lv_obj_set_pos(touch, CAM_POS_X, CAM_VY);
+  lv_obj_set_style_bg_opa(touch, LV_OPA_TRANSP, 0);
+  lv_obj_add_flag(touch, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(touch, cam_back_cb, LV_EVENT_ALL, NULL);
+
+  // ── 顶部标题条：与其他四页完全一致（卡片 + 左标题 + 右"点此返回 >"）──
+  lv_obj_t *c0 = card(g_cam_scr, 8, 8, 464, 48, COL_APRICOT);
+  lv_obj_add_flag(c0, LV_OBJ_FLAG_CLICKABLE);
+  lv_obj_add_event_cb(c0, cam_back_cb, LV_EVENT_ALL, NULL);
+  lv_obj_t *dot = lv_obj_create(c0);
+  lv_obj_remove_style_all(dot);
+  lv_obj_set_size(dot, 8, 8);
+  lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+  lv_obj_set_style_bg_color(dot, lv_color_hex(COL_MINT), 0);
+  lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+  lv_obj_align(dot, LV_ALIGN_LEFT_MID, 16, 0);
+  lv_obj_clear_flag(dot, LV_OBJ_FLAG_SCROLLABLE);
+
+  lv_obj_t *title = mk_label(c0, &FontGB2, COL_APRICOT, "监控画面");
+  lv_obj_align(title, LV_ALIGN_LEFT_MID, 32, 0);
+
+  g_cam_live = mk_label(c0, &FontGB2, COL_MINT, "LIVE");
+  lv_obj_align(g_cam_live, LV_ALIGN_LEFT_MID, 116, 0);
+
+  lv_obj_t *r = mk_label(c0, &FontGB2, COL_APRICOT, "点此返回 >");
+  lv_obj_align(r, LV_ALIGN_RIGHT_MID, -16, 0);
+
+  // 连接中提示（画面中央）
+  g_cam_hint = mk_label(g_cam_scr, &FontGB2, COL_SUBTXT, "连接摄像头中...");
+  lv_obj_align(g_cam_hint, LV_ALIGN_TOP_MID, 0, CAM_VY + CAM_VH / 2 - 10);
+
+  // ── 底部毛玻璃胶囊：5 项数据 ──
+  lv_obj_t *pill = cam_glass(g_cam_scr);
+  lv_obj_set_size(pill, SC - 44, 72);
+  lv_obj_align(pill, LV_ALIGN_TOP_MID, 0, 396);
+  lv_obj_set_flex_flow(pill, LV_FLEX_FLOW_ROW);
+  lv_obj_set_flex_align(pill, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+  lv_obj_set_style_pad_column(pill, 0, 0);
+
+  g_cam_stat[0] = cam_cell(pill, "fps",  COL_MINT,   &FontNum_30, 84);
+  cam_sep(pill);
+  g_cam_stat[1] = cam_cell(pill, "解码", COL_TEXT,   &FontNum_30, 84);
+  cam_sep(pill);
+  g_cam_stat[2] = cam_cell(pill, "每帧", COL_TEXT,   &FontNum_30, 84);
+  cam_sep(pill);
+  g_cam_stat[3] = cam_cell(pill, "码率", COL_TEXT,   &FontNum_30, 84);
+  cam_sep(pill);
+  g_cam_stat[4] = cam_cell(pill, "运行", COL_SUBTXT, &FontNum_30, 84);
+}
+
+
+
+// 监控页高频定时器（33ms ≈ 30fps）：只负责贴图，尽量轻
+// 监控页高频定时器：只做统计刷新，贴图已在解码任务里直接写屏
+static void cam_frame_timer_cb(lv_timer_t *t) {
+  if (g_page != 5) return;
+  static uint32_t last_stat = 0;
+  if (millis() - last_stat >= 800) {
+    last_stat = millis();
+    cam_update_stats();
+  }
+  if (g_cam_hint && !lv_obj_has_flag(g_cam_hint, LV_OBJ_FLAG_HIDDEN)) {
+    const uint16_t *f = NULL;
+    if (cam_get_frame(&f)) lv_obj_add_flag(g_cam_hint, LV_OBJ_FLAG_HIDDEN);
+  }
 }
 
 static void build_ui() {
@@ -541,9 +721,12 @@ static void build_ui() {
   build_page_detail();
   build_page_work();
   build_page_about();
+  build_page_cam();
   show_page(0);
 }
 static void gui_timer_cb(lv_timer_t *t) {
+  static uint32_t timer_tick = 0;
+  timer_tick++;
   // OTA 升级中：黑底 + "升级中" + 进度条
   static lv_obj_t *ota_mask = NULL;
   static lv_obj_t *ota_bar = NULL;
@@ -577,6 +760,20 @@ static void gui_timer_cb(lv_timer_t *t) {
   // 关于页数据更新（本地 ESP 数据，不依赖 PC）；仅在关于页时刷
   if (g_page == 4) update_about();
 
+  // 监控页：贴图由 cam_frame_timer_cb 高频驱动，这里只管提示文字与数据卡片
+  if (g_page == 5) {
+    const uint16_t *f = NULL;
+    if (!cam_get_frame(&f) && g_cam_hint) {
+      lv_obj_clear_flag(g_cam_hint, LV_OBJ_FLAG_HIDDEN);
+      CamStats cs; cam_get_stats(&cs);
+      const char *msg = !cam_get_url()[0] ? "未配置摄像头地址"
+                      : (cs.err[0] ? cs.err : "连接摄像头中...");
+      if (strcmp(lv_label_get_text(g_cam_hint), msg) != 0)
+        lv_label_set_text(g_cam_hint, msg);
+    }
+    if (timer_tick % 2 == 0) cam_update_stats();
+  }
+
   if (!pcmon_is_fresh()) return;
 
   lv_label_set_text(lb_clock, g_sysData.time_str);
@@ -602,7 +799,7 @@ static void gui_timer_cb(lv_timer_t *t) {
   lv_label_set_text(m_cpu.sub, tmp);
   // 内存：主 % 副 已用/总 GB
   lv_label_set_text_fmt(m_mem.val, "%d%%", mem);
-  snprintf(tmp, sizeof(tmp), "%.1f/%.1fG", g_sysData.mem_used_gb, g_sysData.mem_total_gb);
+  snprintf(tmp, sizeof(tmp), "%.0f/%.0fG", g_sysData.mem_used_gb, g_sysData.mem_total_gb);
   lv_label_set_text(m_mem.sub, tmp);
   // 磁盘：主 读速度 副 写速度
   {
@@ -610,7 +807,7 @@ static void gui_timer_cb(lv_timer_t *t) {
     if (g_sysData.disk_read >= 1024) snprintf(r, sizeof(r), "%.0fM", g_sysData.disk_read / 1024); else snprintf(r, sizeof(r), "%.0fK", g_sysData.disk_read);
     if (g_sysData.disk_write >= 1024) snprintf(w, sizeof(w), "%.0fM", g_sysData.disk_write / 1024); else snprintf(w, sizeof(w), "%.0fK", g_sysData.disk_write);
     lv_label_set_text(m_disk.val, r);
-    snprintf(tmp, sizeof(tmp), "W%s", w);
+    snprintf(tmp, sizeof(tmp), "写 %s", w);
     lv_label_set_text(m_disk.sub, tmp);
   }
   // 网速：主 下行 副 上行
@@ -620,7 +817,7 @@ static void gui_timer_cb(lv_timer_t *t) {
   if (g_sysData.net_up >= 1024) snprintf(up, sizeof(up), "%.1fM", g_sysData.net_up / 1024);
   else snprintf(up, sizeof(up), "%.0fK", g_sysData.net_up);
   lv_label_set_text(m_net.val, dn);
-  lv_label_set_text_fmt(m_net.sub, "%s up", up);
+  lv_label_set_text_fmt(m_net.sub, "上 %s", up);
 
   for (int i = 0; i < HOT_PREVIEW; i++) {
     if (i < g_sysData.hot_count)
@@ -753,6 +950,8 @@ void load_ui() {
   }
 #endif
   lv_timer_create(gui_timer_cb, 500, NULL);
+  // 监控页专用高频定时器：500ms 的 UI 定时器远不够，视频会变成 PPT
+  lv_timer_create(cam_frame_timer_cb, 33, NULL);
 }
 
 void gui_debug_page(int p) { show_page((uint8_t)p); }

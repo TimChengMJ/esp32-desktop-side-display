@@ -53,4 +53,8 @@
 // ============ PC 数据推送服务端口 ============
 #define HTTP_SERVER_PORT 80
 
+// ============ 摄像头 MJPEG 拉流地址（树莓派） ============
+// 形如 "http://192.168.110.60:8080/stream.mjpg"；留空则监控页不可用
+#define CAM_STREAM_URL ""
+
 #endif
